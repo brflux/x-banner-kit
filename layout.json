@@ -1,0 +1,87 @@
+{
+  "_about": "This is the one file to edit. Units are 1500x500 design units; build.py renders at 2x (3000x1000). Layers draw in list order, back to front. Image src paths are relative to art/. See docs/LAYERS.md and docs/BOT-GUIDE.md.",
+
+  "canvas": { "w": 1500, "h": 500, "scale": 2 },
+
+  "background": {
+    "color": "#151418",
+    "texture": { "src": "texture.jpg", "tint": "#2E3446", "opacity": 0.45, "focus": [0.5, 0.5] },
+    "grain": 10,
+    "scanlines": false
+  },
+
+  "layers": [
+    {
+      "id": "20_photo_left", "type": "image", "src": "photo-left.jpg",
+      "x": -40, "y": -20, "w": 640, "h": 540, "anchor": "tl", "rotate": 0, "opacity": 1,
+      "fit": "cover", "focus": [0.5, 0.5],
+      "fade": { "left": 0, "right": 240, "top": 0, "bottom": 0 },
+      "adjust": { "brightness": 0.92, "contrast": 1.08, "saturation": 1.1 }
+    },
+    {
+      "id": "21_photo_right", "type": "image", "src": "photo-right.jpg",
+      "x": 1540, "y": -20, "w": 520, "h": 540, "anchor": "tr", "rotate": 0, "opacity": 1,
+      "fit": "cover", "focus": [0.5, 0.4],
+      "fade": { "left": 140, "right": 0, "top": 0, "bottom": 0 },
+      "adjust": { "brightness": 0.85, "contrast": 1.08, "saturation": 1.1 }
+    },
+    {
+      "id": "30_scrim_center", "type": "scrim",
+      "x": 300, "y": -60, "w": 870, "h": 620, "anchor": "tl", "opacity": 0.8,
+      "color": "#151418",
+      "feather": { "left": 180, "right": 110, "top": 0, "bottom": 0 }
+    },
+    {
+      "id": "31_scrim_top", "type": "scrim",
+      "x": -50, "y": -50, "w": 1600, "h": 110, "anchor": "tl", "opacity": 0.45,
+      "color": "#151418",
+      "feather": { "left": 0, "right": 0, "top": 0, "bottom": 60 }
+    },
+    {
+      "id": "40_card_print", "type": "image", "src": "print.jpg",
+      "x": 1062, "y": 334, "w": 310, "h": 220, "anchor": "tl", "rotate": -3, "opacity": 1,
+      "fit": "cover", "focus": [0.5, 0.5],
+      "radius": 10, "border": { "color": "#5BBFB0", "width": 4 },
+      "shadow": { "offset": [7, 7], "blur": 10, "opacity": 0.75 }
+    },
+    {
+      "id": "50_card_profile", "type": "image", "src": "profile.jpg",
+      "x": 315, "y": 178, "w": 140, "h": 140, "anchor": "tl", "rotate": 0, "opacity": 1,
+      "fit": "cover", "focus": [0.5, 0.3],
+      "radius": 22, "border": { "color": "#F4B23F", "width": 4 },
+      "shadow": { "offset": [8, 8], "blur": 10, "opacity": 0.6 }
+    },
+    {
+      "id": "60_text_handle", "type": "text", "text": "@yourhandle",
+      "x": 385, "y": 332, "anchor": "tc", "w": 140,
+      "font": "bold", "size": 22, "color": "#F4F1E8", "align": "center", "rotate": 0, "opacity": 1
+    },
+    {
+      "id": "61_text_wordmark", "type": "text", "text": "YOUR NAME", "superscript": "®",
+      "x": 765, "y": 178, "anchor": "tc", "w": 530,
+      "font": "bold", "size": 82, "color": "#F4F1E8", "align": "center", "rotate": 0, "opacity": 1
+    },
+    {
+      "id": "62_text_url", "type": "text", "text": "yourname.com",
+      "x": 765, "y": 276, "anchor": "tc", "w": 560,
+      "font": "bold", "size": 34, "color": "#F4B23F", "align": "center", "rotate": 0, "opacity": 1
+    },
+    {
+      "id": "63_text_links", "type": "text", "text": "Listen on Spotify · Apple Music · YouTube Music",
+      "x": 765, "y": 322, "anchor": "tc", "w": 560,
+      "font": "regular", "size": 23, "color": "#F4F1E8", "align": "center", "rotate": 0, "opacity": 1
+    },
+
+    { "id": "70_dot_1", "type": "shape", "shape": "ellipse", "x": 535, "y": 386, "w": 22, "h": 22, "anchor": "mc", "fill": "#4A8FF0" },
+    { "id": "70_dot_2", "type": "shape", "shape": "ellipse", "x": 650, "y": 386, "w": 22, "h": 22, "anchor": "mc", "fill": "#5BBFB0" },
+    { "id": "70_dot_3", "type": "shape", "shape": "ellipse", "x": 765, "y": 386, "w": 22, "h": 22, "anchor": "mc", "fill": "#F4B23F" },
+    { "id": "70_dot_4", "type": "shape", "shape": "ellipse", "x": 880, "y": 386, "w": 22, "h": 22, "anchor": "mc", "fill": "#F07D35" },
+    { "id": "70_dot_5", "type": "shape", "shape": "ellipse", "x": 995, "y": 386, "w": 22, "h": 22, "anchor": "mc", "fill": "#C86BF0" },
+
+    { "id": "71_label_1", "type": "text", "text": "Project One",   "x": 535, "y": 404, "anchor": "tc", "w": 110, "font": "bold", "size": 16, "color": "#F4F1E8", "align": "center" },
+    { "id": "71_label_2", "type": "text", "text": "Project Two",   "x": 650, "y": 404, "anchor": "tc", "w": 110, "font": "bold", "size": 16, "color": "#F4F1E8", "align": "center" },
+    { "id": "71_label_3", "type": "text", "text": "Project Three", "x": 765, "y": 404, "anchor": "tc", "w": 110, "font": "bold", "size": 16, "color": "#F4F1E8", "align": "center" },
+    { "id": "71_label_4", "type": "text", "text": "Project Four",  "x": 880, "y": 404, "anchor": "tc", "w": 110, "font": "bold", "size": 16, "color": "#F4F1E8", "align": "center" },
+    { "id": "71_label_5", "type": "text", "text": "Project Five",  "x": 995, "y": 404, "anchor": "tc", "w": 110, "font": "bold", "size": 16, "color": "#F4F1E8", "align": "center" }
+  ]
+}

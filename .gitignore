@@ -1,0 +1,6 @@
+output/*
+!output/README.txt
+art/*
+!art/README.txt
+__pycache__/
+*.pyc

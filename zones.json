@@ -1,0 +1,42 @@
+{
+  "_about": "Keep-out zones for an X (Twitter) header. All numbers are in 1500x500 design units. build.py reads this file to draw previews and check text placement. If you re-measure from your own phone screenshot, edit the numbers here.",
+  "canvas": { "w": 1500, "h": 500 },
+
+  "safe_box": {
+    "x0": 300, "y0": 178, "x1": 1050, "y1": 440,
+    "note": "Put every essential (name, URL, links, labels, profile card) inside this box. It clears all of the zones below."
+  },
+
+  "iphone": {
+    "source": "Measured from real iPhone screenshots of the X app (iPhone with Dynamic Island).",
+    "estimate": false,
+    "visible_x": [142, 1353],
+    "sim_crop_y": [9, 494],
+    "status_bar": { "x0": 0, "y0": 0, "x1": 1500, "y1": 139 },
+    "dynamic_island": { "x0": 541, "y0": 0, "x1": 955, "y1": 171, "note": "Keep-out with margin around the pill." },
+    "dynamic_island_pill": { "x0": 556, "y0": 43, "x1": 940, "y1": 156, "note": "Drawn shape only, used by the iPhone preview." },
+    "buttons": {
+      "back":   { "x0": 191,  "y0": 222, "x1": 309,  "y1": 340 },
+      "more":   { "x0": 1041, "y0": 222, "x1": 1159, "y1": 340 },
+      "search": { "x0": 1185, "y0": 222, "x1": 1304, "y1": 340 }
+    },
+    "avatar": { "x0": 168, "y0": 450, "x1": 411, "y1": 693, "note": "Profile photo circle; it starts at y 450 and hangs below the banner." }
+  },
+
+  "android": {
+    "source": "Estimates from Android display-cutout guidelines (status bar at least as tall as the cutout; punch-hole cameras centered on most Samsung, Pixel, OnePlus and Xiaomi phones). Not measured in the X Android app.",
+    "estimate": true,
+    "visible_x": [0, 1500],
+    "top_band": { "x0": 0, "y0": 0, "x1": 1500, "y1": 150 },
+    "punch_hole": { "x0": 690, "y0": 0, "x1": 810, "y1": 150 },
+    "curved_edge_margin": 30,
+    "note": "visible_x is unknown for the Android app, so it is set to the full width. Re-measure from an Android screenshot and update visible_x; the curved-edge strips are drawn inside it."
+  },
+
+  "desktop": {
+    "source": "x.com in a desktop browser: the header shows in full at 3:1; the avatar is 136 CSS px, 16 px from the left, half over the banner. Some window widths trim up to about 60 px top and bottom (X Help Center).",
+    "estimate": true,
+    "avatar": { "x0": 40, "y0": 329, "x1": 381, "y1": 670 },
+    "edge_trim": { "top": 54, "bottom": 54 }
+  }
+}
