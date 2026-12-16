@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """X header banner builder.
 
-Reads layout.json (what to draw) and zones.json (where phone and desktop UI
-covers the banner), renders output/banner_3000x1000.png and
-output/banner_1500x500.png, then writes crop previews and prints placement
-warnings. All coordinates are 1500x500 design units.
+Reads layout.json (what to draw) and zones.json (where the X app's UI covers
+the banner), renders output/banner_3000x1200.png and output/banner_1500x600.png,
+then writes previews and prints placement warnings. All coordinates are
+1500x600 design units, X's 5:2 banner size.
 
 Run:  python3 build.py            (uses layout.json)
       python3 build.py my.json    (uses another layout file)
@@ -85,7 +85,7 @@ class Banner:
     def __init__(self, layout, zones):
         self.L, self.Z = layout, zones
         cv = layout.get("canvas", {})
-        self.DW, self.DH = cv.get("w", 1500), cv.get("h", 500)
+        self.DW, self.DH = cv.get("w", 1500), cv.get("h", 600)
         self.S = cv.get("scale", 2)
         self.W, self.H = int(self.DW * self.S), int(self.DH * self.S)
         self.text_boxes = []   # (id, x0, y0, x1, y1) in design units
@@ -305,136 +305,202 @@ def overlaps(a, b):
 def rect(z):
     return (z["x0"], z["y0"], z["x1"], z["y1"])
 
-def circle_hits(box, z):
-    cx, cy, r = (z["x0"] + z["x1"]) / 2, (z["y0"] + z["y1"]) / 2, (z["x1"] - z["x0"]) / 2
-    nx, ny = min(max(cx, box[0]), box[2]), min(max(cy, box[1]), box[3])
-    return (nx - cx) ** 2 + (ny - cy) ** 2 < r * r
+def box_hits(box, z):
+    return overlaps(box, rect(z))
+
+
+def rounded_hits(box, z):
+    """Box overlap with a rounded rectangle (radius z['radius'])."""
+    x0, y0, x1, y1 = rect(z)
+    if not overlaps(box, (x0, y0, x1, y1)):
+        return False
+    r = float(z.get("radius", 0) or 0)
+    if r <= 0:
+        return True
+    # corners: check the box against each corner circle's outside
+    inner = [(x0 + r, y0, x1 - r, y1), (x0, y0 + r, x1, y1 - r)]
+    if any(overlaps(box, b) for b in inner):
+        return True
+    for cx, cy in ((x0 + r, y0 + r), (x1 - r, y0 + r), (x0 + r, y1 - r), (x1 - r, y1 - r)):
+        nx, ny = min(max(cx, box[0]), box[2]), min(max(cy, box[1]), box[3])
+        if (nx - cx) ** 2 + (ny - cy) ** 2 < r * r:
+            return True
+    return False
+
+
+def inside(b, s):
+    return b[0] >= s["x0"] and b[1] >= s["y0"] and b[2] <= s["x1"] and b[3] <= s["y1"]
+
 
 def check_text(boxes, Z):
-    sb = Z["safe_box"]; out = []
-    ip, an, dk = Z["iphone"], Z["android"], Z["desktop"]
-    keepouts = [("iPhone status bar", rect(ip["status_bar"])), ("Dynamic Island", rect(ip["dynamic_island"]))]
-    keepouts += [(f"iPhone {k} button", rect(v)) for k, v in ip["buttons"].items()]
-    keepouts += [("Android top band (est.)", rect(an["top_band"])), ("Android punch-hole (est.)", rect(an["punch_hole"]))]
+    """Returns (warnings, notes)."""
+    sb, sl = Z["safe_box"], Z.get("safe_lower")
+    ph = Z["phone"]; out, notes = [], []
+    keepouts = [("status bar", rect(ph["status_bar"]))]
+    keepouts += [(f"{k} button" + (" pill" if k == "right" else ""), rect(v)) for k, v in ph["buttons"].items()]
     for lid, x0, y0, x1, y1 in boxes:
         b = (x0, y0, x1, y1)
-        if x0 < sb["x0"] or y0 < sb["y0"] or x1 > sb["x1"] or y1 > sb["y1"]:
-            out.append(f"text '{lid}' box x {x0:.0f}-{x1:.0f}, y {y0:.0f}-{y1:.0f} is outside the safe box "
-                       f"x {sb['x0']}-{sb['x1']}, y {sb['y0']}-{sb['y1']}")
+        if not inside(b, sb):
+            if sl and inside(b, sl):
+                notes.append(f"text '{lid}' is in the lower safe area (x {sl['x0']}-{sl['x1']}, y {sl['y0']}-{sl['y1']}), "
+                             "outside the main safe box; fine for secondary text")
+            else:
+                out.append(f"text '{lid}' box x {x0:.0f}-{x1:.0f}, y {y0:.0f}-{y1:.0f} is outside the safe box "
+                           f"x {sb['x0']}-{sb['x1']}, y {sb['y0']}-{sb['y1']}")
         for name, z in keepouts:
-            if overlaps(b, z): out.append(f"text '{lid}' overlaps {name}")
-        if b[0] < ip["visible_x"][0] or b[2] > ip["visible_x"][1]:
-            out.append(f"text '{lid}' is cut off by the iPhone side crop")
-        if circle_hits(b, ip["avatar"]): out.append(f"text '{lid}' sits under the iPhone profile photo")
-        if circle_hits(b, dk["avatar"]): out.append(f"text '{lid}' sits under the desktop profile photo (est.)")
-    return out
+            if overlaps(b, z): out.append(f"text '{lid}' overlaps the {name}")
+        if rounded_hits(b, ph["avatar"]): out.append(f"text '{lid}' sits under the profile picture")
+    return out, notes
+
 
 # ---------------------------------------------------------------- previews
 def pfont(size):
     return ImageFont.truetype(FONTS["bold"], size)
 
+
+def dashed(d, pts, fill, width=3, dash=12, gap=8, closed=False):
+    """Dashed polyline through pts."""
+    pts = list(pts) + ([pts[0]] if closed else [])
+    segs = []
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        L = math.hypot(bx - ax, by - ay)
+        segs.append((ax, ay, bx, by, L))
+    t = 0.0  # distance along the whole path, so dashes continue around corners
+    for ax, ay, bx, by, L in segs:
+        if L == 0:
+            continue
+        s = 0.0
+        while s < L:
+            phase = (t + s) % (dash + gap)
+            step = min(L - s, (dash - phase) if phase < dash else (dash + gap - phase))
+            if phase < dash:
+                e = s + step
+                d.line([(ax + (bx - ax) * s / L, ay + (by - ay) * s / L),
+                        (ax + (bx - ax) * e / L, ay + (by - ay) * e / L)], fill=fill, width=width)
+            s += step
+        t += L
+
+
+def rrect_points(box, r, n=16):
+    x0, y0, x1, y1 = box
+    r = max(0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
+    pts = []
+    for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+        for k in range(n + 1):
+            a = math.radians(a0 + 90 * k / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def draw_zones(base, Z, labels=True):
+    """Overlay the 5:2 zones on an RGBA banner. Returns the composited RGBA image."""
+    W, H = base.size
+    o = Image.new("RGBA", base.size, (0, 0, 0, 0)); d = ImageDraw.Draw(o)
+    ph, sb, sl = Z["phone"], Z["safe_box"], Z.get("safe_lower")
+    st = ph["status_bar"]
+    d.rectangle((0, 0, W, st["y1"]), fill=(255, 0, 255, 55))
+    d.line((0, st["y1"], W, st["y1"]), fill=(255, 0, 255, 230), width=2)
+    f = pfont(34)
+    d.text(((ph["clock"]["x0"] + ph["clock"]["x1"]) / 2, (ph["clock"]["y0"] + ph["clock"]["y1"]) / 2), "9:41",
+           font=pfont(40), fill=(255, 0, 255, 230), anchor="mm")
+    sg = ph["signals"]; cy = (sg["y0"] + sg["y1"]) / 2
+    for k in range(4):  # signal bars
+        x = sg["x0"] + k * 14; h = 12 + k * 9
+        d.rounded_rectangle((x, cy + 22 - h, x + 9, cy + 22), 3, fill=(255, 0, 255, 230))
+    wx = sg["x0"] + 70  # wi-fi
+    for k, rr in enumerate((30, 20, 10)):
+        d.arc((wx - rr, cy - rr + 12, wx + rr, cy + rr + 12), 215, 325, fill=(255, 0, 255, 230), width=6)
+    bx0 = sg["x1"] - 62  # battery
+    d.rounded_rectangle((bx0, cy - 15, sg["x1"] - 6, cy + 15), 7, outline=(255, 0, 255, 230), width=4)
+    d.rectangle((sg["x1"] - 4, cy - 6, sg["x1"], cy + 6), fill=(255, 0, 255, 230))
+    pink = (255, 60, 200, 255)
+    b = ph["buttons"]["back"]
+    dashed(d, rrect_points(rect(b), (b["x1"] - b["x0"]) / 2), pink, 4, closed=True)
+    p = ph["buttons"]["right"]
+    dashed(d, rrect_points(rect(p), (p["y1"] - p["y0"]) / 2), pink, 4, closed=True)
+    av = ph["avatar"]
+    dashed(d, rrect_points(rect(av), av.get("radius", 0)), (255, 140, 40, 255), 4, closed=True)
+    if sl:
+        d.rectangle(rect(sl), outline=(80, 170, 255, 255), width=3)
+    d.rectangle(rect(sb), outline=(0, 255, 120, 255), width=3)
+    out = Image.alpha_composite(base, o)
+    if labels:
+        g = ImageDraw.Draw(out); lf = pfont(18)
+        def lab(t, xy, col, anchor="lm"):
+            g.text(xy, t, font=lf, fill=col, anchor=anchor, stroke_width=3, stroke_fill=(0, 0, 0, 200))
+        lab(f"keep below y {sb['y0']} (status bar above)", (8, st["y1"] + 8), (255, 120, 255), "lt")
+        lab("back", ((b["x0"] + b["x1"]) / 2, b["y1"] + 16), pink, "mm")
+        lab("right button pill", ((p["x0"] + p["x1"]) / 2, p["y1"] + 16), pink, "mm")
+        lab("profile picture", ((av["x0"] + av["x1"]) / 2, av["y0"] + 70), (255, 160, 60), "mm")
+        lab("safe box", (sb["x0"] + 8, sb["y0"] + 6), (0, 255, 120), "lt")
+        if sl:
+            lab("lower safe area", (sl["x1"] - 8, sl["y1"] - 6), (110, 190, 255), "rb")
+    return out
+
+
+def preview_phone(small, Z):
+    out = draw_zones(small.convert("RGBA"), Z).convert("RGB")
+    c = Image.new("RGB", (1500, 600 + 100), (235, 235, 238)); c.paste(out, (0, 50)); g = ImageDraw.Draw(c)
+    g.text((10, 12), "X 5:2 banner with the phone UI from X's template: magenta = status bar, pink = buttons, orange = profile picture, "
+           "green = safe box, blue = lower safe area",
+           font=pfont(19), fill=(20, 20, 20))
+    g.text((10, 600 + 50 + 14), "The full width is visible: X's 5:2 banner has no side crop. The same zones apply on iOS, Android and web.",
+           font=pfont(18), fill=(90, 90, 90))
+    return c
+
+
 def preview_desktop(small, Z):
     im = small.convert("RGBA"); o = Image.new("RGBA", im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(o)
-    a = Z["desktop"]["avatar"]; t = Z["desktop"]["edge_trim"]
-    d.ellipse(rect(a), fill=(255, 0, 0, 60), outline=(255, 40, 40, 255), width=4)
-    d.rectangle((0, 0, 1499, t["top"]), fill=(255, 255, 255, 28))
-    d.rectangle((0, 500 - t["bottom"], 1499, 499), fill=(255, 255, 255, 28))
+    av = Z["phone"]["avatar"]; sb = Z["safe_box"]
+    d.rounded_rectangle(rect(av), av.get("radius", 0), fill=(255, 40, 40, 60), outline=(255, 40, 40, 255), width=4)
+    d.rectangle(rect(sb), outline=(0, 220, 110, 255), width=3)
     out = Image.alpha_composite(im, o).convert("RGB")
-    c = Image.new("RGB", (1500, 640), (235, 235, 238)); c.paste(out, (0, 50)); g = ImageDraw.Draw(c)
-    g.text((10, 12), "Desktop (x.com) - red = profile photo overlap (estimate). Light bands = up to 54 px trimmed at some window widths.",
+    c = Image.new("RGB", (1500, 600 + 50 + 260), (235, 235, 238)); c.paste(out, (0, 50)); g = ImageDraw.Draw(c)
+    g.text((10, 12), "Desktop (x.com), 5:2 - red = profile picture overlap, green = safe box. Simulated profile photo below.",
            font=pfont(20), fill=(20, 20, 20))
-    g.ellipse((a["x0"], a["y0"] + 50, a["x1"], a["y1"] + 50), fill=(200, 200, 200), outline=(255, 40, 40), width=5)
-    g.text(((a["x0"] + a["x1"]) / 2, (a["y0"] + a["y1"]) / 2 + 50), "profile photo", font=pfont(22), fill=(90, 90, 90), anchor="mm")
+    # mock profile photo and page below the banner
+    g.rectangle((0, 650, 1499, 909), fill=(255, 255, 255))
+    g.rounded_rectangle((av["x0"], av["y0"] + 50, av["x1"], av["y1"] + 50), av.get("radius", 0), fill=(205, 205, 210), outline=(255, 40, 40), width=5)
+    g.text(((av["x0"] + av["x1"]) / 2, 790), "profile\npicture", font=pfont(22), fill=(90, 90, 90), anchor="mm", align="center")
     return c
 
-def preview_iphone(small, Z):
-    ip = Z["iphone"]; X0, X1 = ip["visible_x"]; Y0, Y1 = ip["sim_crop_y"]; sc = 1024 / (X1 - X0)
-    v = small.crop((X0, Y0, X1, Y1)).resize((1024, round((Y1 - Y0) * sc)), Image.LANCZOS).convert("RGBA")
-    T = lambda x, y: ((x - X0) * sc, (y - Y0) * sc)
-    o = Image.new("RGBA", v.size, (0, 0, 0, 0)); g = ImageDraw.Draw(o)
-    sb = ip["status_bar"]; g.rectangle([T(X0, 0), T(X1, sb["y1"])], fill=(0, 0, 0, 110))
-    f = pfont(34)
-    g.text(T(X0 + 130, 75), "9:41", font=f, fill="white", anchor="mm")
-    g.text(T(X1 - 140, 75), "100%", font=f, fill="white", anchor="mm")
-    p = ip["dynamic_island_pill"]; a, b = T(p["x0"], p["y0"]), T(p["x1"], p["y1"])
-    g.rounded_rectangle([a, b], radius=(b[1] - a[1]) / 2, fill=(0, 0, 0, 255))
-    for k, z in ip["buttons"].items():
-        g.ellipse([T(z["x0"], z["y0"]), T(z["x1"], z["y1"])], fill=(40, 40, 40, 225))
-    out = Image.alpha_composite(v, o).convert("RGB")
-    c = Image.new("RGB", (1024, v.height + 160), (0, 0, 0)); c.paste(out, (0, 0))
-    av = ip["avatar"]; ImageDraw.Draw(c).ellipse([T(av["x0"], av["y0"]), T(av["x1"], av["y1"])], fill=(200, 200, 200), outline=(0, 0, 0), width=6)
-    return c
-
-def preview_android(small, Z):
-    an = Z["android"]; im = small.convert("RGBA"); o = Image.new("RGBA", im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(o)
-    d.rectangle(rect(an["top_band"]), fill=(255, 0, 80, 80))
-    ph = an["punch_hole"]; cx = (ph["x0"] + ph["x1"]) / 2
-    d.ellipse((cx - 20, 40, cx + 20, 80), fill=(0, 0, 0, 255))
-    d.rectangle(rect(ph), outline=(255, 255, 0, 255), width=3)
-    vx0, vx1 = an["visible_x"]; m = an["curved_edge_margin"]
-    d.rectangle((vx0, 0, vx0 + m - 1, 499), fill=(255, 140, 0, 90))
-    d.rectangle((vx1 - m, 0, vx1 - 1, 499), fill=(255, 140, 0, 90))
-    s = Z["safe_box"]; d.rectangle(rect(s), outline=(0, 255, 120, 255), width=3)
-    out = Image.alpha_composite(im, o).convert("RGB")
-    c = Image.new("RGB", (1500, 590), (235, 235, 238)); c.paste(out, (0, 50)); g = ImageDraw.Draw(c)
-    g.text((10, 12), "Android (ESTIMATES) - red = status bar band, yellow = punch-hole camera, orange = curved-edge strips, green = safe box",
-           font=pfont(20), fill=(20, 20, 20))
-    g.text((10, 558), "Re-measure from a screenshot of your own Android phone and update zones.json.", font=pfont(18), fill=(90, 90, 90))
-    return c
 
 def preview_safezones(small, Z):
-    PAD, TOP = 60, 70
-    c = Image.new("RGB", (1500 + 2 * PAD + 420, 500 + TOP + 330), (235, 235, 238))
-    c.paste(small, (PAD, TOP))
-    o = Image.new("RGBA", (1500, 500), (0, 0, 0, 0)); d = ImageDraw.Draw(o)  # clipped to the banner
-    P = lambda z: tuple(z)
-    ip, an, dk, sb = Z["iphone"], Z["android"], Z["desktop"], Z["safe_box"]
-    items = [
-        ("iPhone status bar", (255, 255, 255), rect(ip["status_bar"]), "rect", 30),
-        ("Android top band (est.)", (255, 0, 80), rect(an["top_band"]), "rect", 0),
-        ("Dynamic Island keep-out", (255, 0, 255), rect(ip["dynamic_island"]), "rect", 50),
-        ("Android punch-hole (est.)", (255, 220, 0), rect(an["punch_hole"]), "rect", 0),
-        ("iPhone back/more/search", (120, 120, 120), None, "buttons", 120),
-        ("iPhone side crop", (0, 0, 0), None, "crop", 110),
-        ("Android curved edges (est.)", (255, 140, 0), None, "edges", 90),
-        ("iPhone profile photo", (0, 150, 255), rect(ip["avatar"]), "circle", 60),
-        ("Desktop profile photo (est.)", (255, 40, 40), rect(dk["avatar"]), "circle", 40),
-        ("Safe box for essentials", (0, 220, 110), rect(sb), "rect", 0),
+    PAD, TOP, LEG = 60, 70, 420
+    W, H = 1500, 600
+    c = Image.new("RGB", (W + 2 * PAD + LEG, H + TOP + 470), (235, 235, 238))
+    ov = draw_zones(small.convert("RGBA"), Z, labels=False).convert("RGB")
+    c.paste(ov, (PAD, TOP))
+    g = ImageDraw.Draw(c)
+    g.rectangle((PAD - 2, TOP - 2, PAD + W + 1, TOP + H + 1), outline=(0, 0, 0), width=2)
+    g.text((PAD, 18), "X 5:2 banner zones (1500x600 units). Keep every essential inside the green safe box.", font=pfont(24), fill=(20, 20, 20))
+    ph, sb, sl = Z["phone"], Z["safe_box"], Z.get("safe_lower")
+    legend = [
+        ("Status bar (to y %d)" % ph["status_bar"]["y1"], (255, 0, 255)),
+        ("Back button", (255, 60, 200)),
+        ("Right button pill", (255, 60, 200)),
+        ("Profile picture", (255, 140, 40)),
+        ("Safe box for essentials", (0, 220, 110)),
+        ("Lower safe area (secondary)", (80, 170, 255)),
     ]
-    for name, col, z, kind, fa in items:
-        if kind == "rect":
-            d.rectangle(P(z), fill=col + (fa,), outline=col + (255,), width=3)
-        elif kind == "circle":
-            d.ellipse(P(z), fill=col + (fa,), outline=col + (255,), width=3)
-        elif kind == "buttons":
-            for b in ip["buttons"].values():
-                d.ellipse(P(rect(b)), fill=col + (fa,), outline=(255, 255, 255, 255), width=2)
-        elif kind == "crop":
-            x0, x1 = ip["visible_x"]
-            d.rectangle(P((0, 0, x0, 500)), fill=col + (fa,)); d.rectangle(P((x1, 0, 1500, 500)), fill=col + (fa,))
-        elif kind == "edges":
-            vx0, vx1 = an["visible_x"]; m = an["curved_edge_margin"]
-            d.rectangle(P((vx0, 0, vx0 + m, 500)), fill=col + (fa,)); d.rectangle(P((vx1 - m, 0, vx1, 500)), fill=col + (fa,))
-    c = c.convert("RGBA"); c.alpha_composite(o, (PAD, TOP)); c = c.convert("RGB"); g = ImageDraw.Draw(c)
-    g.rectangle((PAD - 2, TOP - 2, PAD + 1501, TOP + 501), outline=(0, 0, 0), width=2)
-    g.text((PAD, 18), "All zones on one banner (1500x500 units). Keep every essential inside the green safe box.", font=pfont(24), fill=(20, 20, 20))
-    lx, ly = PAD + 1500 + 30, TOP
-    for i, (name, col, *_r) in enumerate(items):
+    lx, ly = PAD + W + 30, TOP
+    for i, (name, col) in enumerate(legend):
         g.rectangle((lx, ly + i * 44, lx + 28, ly + i * 44 + 28), fill=col, outline=(0, 0, 0))
         g.text((lx + 40, ly + i * 44 + 3), name, font=pfont(19), fill=(20, 20, 20))
+    b, p, av = ph["buttons"]["back"], ph["buttons"]["right"], ph["avatar"]
     lines = [
-        f"Safe box: x {sb['x0']}-{sb['x1']}, y {sb['y0']}-{sb['y1']}",
-        f"iPhone (measured): visible x {ip['visible_x'][0]}-{ip['visible_x'][1]}, status bar to y {ip['status_bar']['y1']}, "
-        f"island x {ip['dynamic_island']['x0']}-{ip['dynamic_island']['x1']} to y {ip['dynamic_island']['y1']}",
-        f"Android (estimate): top band to y {an['top_band']['y1']}, punch-hole x {an['punch_hole']['x0']}-{an['punch_hole']['x1']}, "
-        f"{an['curved_edge_margin']} px curved edges",
-        f"Desktop (estimate): avatar x {dk['avatar']['x0']}-{dk['avatar']['x1']} from y {dk['avatar']['y0']}",
+        f"Safe box: x {sb['x0']}-{sb['x1']}, y {sb['y0']}-{sb['y1']}" + (f"    Lower safe area: x {sl['x0']}-{sl['x1']}, y {sl['y0']}-{sl['y1']}" if sl else ""),
+        f"Status bar: y 0-{ph['status_bar']['y1']}, full width. Back button: x {b['x0']}-{b['x1']}, y {b['y0']}-{b['y1']}.",
+        f"Right pill: x {p['x0']}-{p['x1']}, y {p['y0']}-{p['y1']}. Profile picture: x {av['x0']}-{av['x1']}, from y {av['y0']} down.",
+        "Full width visible (no side crop). Zones from X's official 5:2 template.",
     ]
+    y0 = TOP + H + 20
     for i, t in enumerate(lines):
-        g.text((PAD, TOP + 520 + i * 32), t, font=pfont(20), fill=(30, 30, 30))
-    g.text((PAD, TOP + 520 + 4 * 32 + 14), "600 px wide (roughly how big the header looks on desktop):", font=pfont(20), fill=(30, 30, 30))
-    c.paste(small.resize((600, 200), Image.LANCZOS), (PAD + 760, TOP + 520 + 90))
+        g.text((PAD, y0 + i * 32), t, font=pfont(20), fill=(30, 30, 30))
+    g.text((PAD, y0 + 4 * 32 + 14), "600 px wide (roughly how big the header looks on desktop):", font=pfont(20), fill=(30, 30, 30))
+    c.paste(small.resize((600, 240), Image.LANCZOS), (PAD + 760, y0 + 4 * 32 + 46))
     return c
+
 
 # ---------------------------------------------------------------- main
 def main():
@@ -442,24 +508,35 @@ def main():
     with open(lay_path) as fh: layout = json.load(fh)
     with open(os.path.join(ROOT, "zones.json")) as fh: zones = json.load(fh)
     os.makedirs(OUT, exist_ok=True)
-    print(f"Building from {os.path.relpath(lay_path, ROOT)}")
+    print(f"Building from {os.path.relpath(lay_path, ROOT) if os.path.dirname(os.path.abspath(lay_path)) == ROOT else lay_path}")
     B = Banner(layout, zones)
+    if (B.DW, B.DH) != (zones["canvas"]["w"], zones["canvas"]["h"]):
+        print(f"  [warn] layout canvas {B.DW}x{B.DH} differs from zones.json canvas {zones['canvas']['w']}x{zones['canvas']['h']}")
+    if abs(B.DW / B.DH - 2.5) > 0.01:
+        print(f"  [warn] canvas {B.DW}x{B.DH} is not 5:2; X banners are 1500x600 (5:2)")
     big = B.render()
-    big.save(os.path.join(OUT, "banner_3000x1000.png"), optimize=True)
+    n2, n1 = f"banner_{B.W}x{B.H}.png", f"banner_{B.DW}x{B.DH}.png"
+    big.save(os.path.join(OUT, n2), optimize=True)
     small = big.resize((B.DW, B.DH), Image.LANCZOS)
-    small.save(os.path.join(OUT, "banner_1500x500.png"), optimize=True)
+    small.save(os.path.join(OUT, n1), optimize=True)
+    preview_phone(small, zones).save(os.path.join(OUT, "preview_phone.png"))
     preview_desktop(small, zones).save(os.path.join(OUT, "preview_desktop.png"))
-    preview_iphone(small, zones).save(os.path.join(OUT, "preview_iphone.png"))
-    preview_android(small, zones).save(os.path.join(OUT, "preview_android.png"))
-    small.resize((600, 200), Image.LANCZOS).save(os.path.join(OUT, "preview_600w.png"))
+    small.resize((600, round(600 * B.DH / B.DW)), Image.LANCZOS).save(os.path.join(OUT, "preview_600w.png"))
     preview_safezones(small, zones).save(os.path.join(OUT, "preview_safezones.png"))
+    for old in ("preview_iphone.png", "preview_android.png"):
+        q = os.path.join(OUT, old)
+        if os.path.exists(q): os.remove(q)
     for lid, src in B.skipped:
         print(f"  [skip] {lid}: add art/{src} to show this layer")
-    warns = B.warnings + check_text(B.text_boxes, zones)
+    zw, notes = check_text(B.text_boxes, zones)
+    warns = B.warnings + zw
     for w in warns:
         print(f"  [warn] {w}")
-    print("Wrote output/banner_3000x1000.png (upload this), output/banner_1500x500.png and 5 previews.")
+    for n in notes:
+        print(f"  [note] {n}")
+    print(f"Wrote output/{n2} (upload this), output/{n1} and 4 previews.")
     print("All text inside the safe box and clear of every zone." if not warns else f"{len(warns)} warning(s) above.")
+
 
 if __name__ == "__main__":
     main()

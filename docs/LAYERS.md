@@ -35,7 +35,7 @@ Default layers: `20_photo_left`, `21_photo_right`, `30_scrim_center`, `31_scrim_
 |---|---|
 | `id` | `NN_role_slot` name |
 | `type` | `image`, `text`, `shape` or `scrim` |
-| `x`, `y` | Position in 1500x500 units |
+| `x`, `y` | Position in 1500x600 units (X's 5:2 banner) |
 | `w`, `h` | Box size. Boxes can extend past the canvas edge to bleed off it. |
 | `anchor` | Which point of the box `x,y` refers to: `tl`, `tc`, `tr`, `ml`, `mc`, `mr`, `bl`, `bc`, `br` (top/middle/bottom + left/center/right) |
 | `rotate` | Degrees, counter-clockwise. Negative tilts clockwise. Rotates around the box center. |
